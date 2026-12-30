@@ -13,7 +13,7 @@ import (
 // commands, from every client, see the same data.
 var (
 	store = make(map[string]string)
-	mu    sync.Mutex // guards store: client goroutines must take turns using it
+	mu sync.Mutex // guards store: client goroutines must take turns using it
 )
 
 func handleConnection(conn net.Conn) {
