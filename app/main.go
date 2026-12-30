@@ -26,11 +26,39 @@ func handleConnection(conn net.Conn) {
 			return
 		}
 		message := string(buf[:n]) // convert bytes to string
-		fmt.Println("Received message: ", message)
-		if strings.Contains(strings.ToUpper(message), "PING") { // check if the message contains "PING"
-			conn.Write([]byte("+PONG\r\n"))
+		// implement RESP
+		if strings.HasPrefix(message, "*") {
+			// split the message into lines
+			lines := strings.Split(message, "\r\n")
+			if len(lines) < 3 {
+				response := "-ERR invalid command\r\n"
+				conn.Write([]byte(response))
+				continue
+			}
+			// get the command and arguments
+			command := strings.ToUpper(lines[2])
+			args := lines[3 : len(lines)-1]
+			// handle the command
+			switch command {
+				case "PING":
+					response := "+PONG\r\n"
+					conn.Write([]byte(response))
+				case "ECHO":
+					if len(args) < 1 {
+						response := "-ERR wrong number of arguments for 'echo' command\r\n"
+						conn.Write([]byte(response))
+						continue
+					}
+					response := fmt.Sprintf("+%s\r\n", args[0])
+					conn.Write([]byte(response))
+				default:
+					response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
+					conn.Write([]byte(response))
+			}
 		} else {
-			conn.Write([]byte("-ERR unknown command\r\n"))
+			// Handle simple string or other types
+			response := "+OK\r\n"
+			conn.Write([]byte(response))
 		}
 	}
 }
