@@ -49,7 +49,7 @@ func handleConnection(conn net.Conn) {
 						conn.Write([]byte(response))
 						continue
 					}
-					response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[0]), args[0])
+					response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[0]), args[1])
 					conn.Write([]byte(response))
 				default:
 					response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
