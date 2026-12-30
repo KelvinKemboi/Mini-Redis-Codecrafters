@@ -38,6 +38,9 @@ func handleConnection(conn net.Conn) {
 			// get the command and arguments
 			command := strings.ToUpper(lines[2])
 			args := lines[3 : len(lines)-1]
+
+			// dicionary to hold the arguments
+			argMap := make(map[string]string)
 			// handle the command
 			switch command {
 				case "PING":
@@ -57,7 +60,8 @@ func handleConnection(conn net.Conn) {
 						conn.Write([]byte(response))
 						continue
 					}
-					// respond with OK to indicate the value has been set
+					// add to dictionary then respond with OK
+					argMap[args[1]] = args[2]
 					response := "+OK\r\n"
 					conn.Write([]byte(response))
 				case "GET":
@@ -66,9 +70,15 @@ func handleConnection(conn net.Conn) {
 						conn.Write([]byte(response))
 						continue
 					}
-					// respond with val for key else nil if key doesn't exist
-					response := "$3\r\nval\r\n"
-					conn.Write([]byte(response)) 
+					// respond with val for key else nil if key does not exist
+					val, exists := argMap[args[1]]
+					if exists {
+						response := fmt.Sprintf("$%d\r\n%s\r\n", len(val), val)
+						conn.Write([]byte(response))
+					} else {
+						response := "$-1\r\n"
+						conn.Write([]byte(response))
+					}
 				default:
 					response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
 					conn.Write([]byte(response))
