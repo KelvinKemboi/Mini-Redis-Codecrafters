@@ -9,11 +9,9 @@ import (
 	"sync"
 )
 
-// store holds every key/value pair. It lives outside handleConnection so all
-// commands, from every client, see the same data.
 var (
-	store = make(map[string]string)
-	mu sync.Mutex // guards store: client goroutines must take turns using it
+	store = make(map[string]string) // in-memory key-value store
+	mu sync.Mutex // lock guard mutex protection
 )
 
 func handleConnection(conn net.Conn) {
