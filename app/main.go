@@ -44,12 +44,12 @@ func handleConnection(conn net.Conn) {
 					response := "+PONG\r\n"
 					conn.Write([]byte(response))
 				case "ECHO":
-					if len(args) < 1 {
+					if len(args) < 2 {
 						response := "-ERR wrong number of arguments for 'echo' command\r\n"
 						conn.Write([]byte(response))
 						continue
 					}
-					response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[0]), args[1])
+					response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[1]), args[1])
 					conn.Write([]byte(response))
 				default:
 					response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
