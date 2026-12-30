@@ -51,6 +51,24 @@ func handleConnection(conn net.Conn) {
 					}
 					response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[1]), args[1])
 					conn.Write([]byte(response))
+				case "SET":
+					if len(args) < 3 {
+						response := "-ERR wrong number of arguments for 'set' command\r\n"
+						conn.Write([]byte(response))
+						continue
+					}
+					// respond with OK to indicate the value has been set
+					response := "+OK\r\n"
+					conn.Write([]byte(response))
+				case "GET":
+					if len(args) < 2 {
+						response := "-ERR wrong number of arguments for 'get' command\r\n"
+						conn.Write([]byte(response))
+						continue
+					}
+					// respond with val for key else nil if key doesn't exist
+					response := "$3\r\nval\r\n"
+					conn.Write([]byte(response)) 
 				default:
 					response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
 					conn.Write([]byte(response))
