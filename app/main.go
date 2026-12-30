@@ -2,22 +2,26 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
-	"io"
+	"sync"
 )
 
-// Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
-var _ = net.Listen
-var _ = os.Exit
+// store holds every key/value pair. It lives outside handleConnection so all
+// commands, from every client, see the same data.
+var (
+	store = make(map[string]string)
+	mu    sync.Mutex // guards store: client goroutines must take turns using it
+)
 
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
+	buf := make([]byte, 1024) // buffer to hold incoming data, reused for each read
 	for {
-		buf := make([]byte, 1024) // buffer to hold incoming data
 		n, err := conn.Read(buf) // read data from the connection
-		if err == io.EOF { // client closed the connection
+		if err == io.EOF {       // client closed the connection
 			fmt.Println("Client closed the connection.")
 			break
 		}
@@ -37,51 +41,59 @@ func handleConnection(conn net.Conn) {
 			}
 			// get the command and arguments
 			command := strings.ToUpper(lines[2])
-			args := lines[3 : len(lines)-1]
 
-			// dicionary to hold the arguments
-			argMap := make(map[string]string)
+			// keep only the values (indexes 4, 6, 8, ...), skipping the "$N" length
+			// lines, so args[0] is the first real argument
+			args := []string{}
+			for i := 4; i < len(lines); i += 2 {
+				args = append(args, lines[i])
+			}
+
 			// handle the command
 			switch command {
-				case "PING":
-					response := "+PONG\r\n"
+			case "PING":
+				response := "+PONG\r\n"
+				conn.Write([]byte(response))
+			case "ECHO":
+				if len(args) < 1 {
+					response := "-ERR wrong number of arguments for 'echo' command\r\n"
 					conn.Write([]byte(response))
-				case "ECHO":
-					if len(args) < 2 {
-						response := "-ERR wrong number of arguments for 'echo' command\r\n"
-						conn.Write([]byte(response))
-						continue
-					}
-					response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[1]), args[1])
+					continue
+				}
+				response := fmt.Sprintf("$%d\r\n%s\r\n", len(args[0]), args[0])
+				conn.Write([]byte(response))
+			case "SET":
+				if len(args) < 2 {
+					response := "-ERR wrong number of arguments for 'set' command\r\n"
 					conn.Write([]byte(response))
-				case "SET":
-					if len(args) < 3 {
-						response := "-ERR wrong number of arguments for 'set' command\r\n"
-						conn.Write([]byte(response))
-						continue
-					}
-					// add to dictionary then respond with OK
-					argMap[args[1]] = args[2]
-					response := "+OK\r\n"
+					continue
+				}
+				// add to the store then respond with OK
+				mu.Lock()
+				store[args[0]] = args[1]
+				mu.Unlock()
+				response := "+OK\r\n"
+				conn.Write([]byte(response))
+			case "GET":
+				if len(args) < 1 {
+					response := "-ERR wrong number of arguments for 'get' command\r\n"
 					conn.Write([]byte(response))
-				case "GET":
-					if len(args) < 2 {
-						response := "-ERR wrong number of arguments for 'get' command\r\n"
-						conn.Write([]byte(response))
-						continue
-					}
-					// respond with val for key else nil if key does not exist
-					val, exists := argMap[args[1]]
-					if exists {
-						response := fmt.Sprintf("$%d\r\n%s\r\n", len(val), val)
-						conn.Write([]byte(response))
-					} else {
-						response := "$-1\r\n"
-						conn.Write([]byte(response))
-					}
-				default:
-					response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
+					continue
+				}
+				// respond with val for key else nil if key does not exist
+				mu.Lock()
+				val, exists := store[args[0]]
+				mu.Unlock()
+				if exists {
+					response := fmt.Sprintf("$%d\r\n%s\r\n", len(val), val)
 					conn.Write([]byte(response))
+				} else {
+					response := "$-1\r\n"
+					conn.Write([]byte(response))
+				}
+			default:
+				response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
+				conn.Write([]byte(response))
 			}
 		} else {
 			// Handle simple string or other types
@@ -95,18 +107,17 @@ func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Println("Logs from your program will appear here!")
 
-	// Uncomment the code below to pass the first stage
 	// socket(listen) -> accept connection -> read message -> write response -> close connection
 	// handling multiple clients
-	conn, err := net.Listen("tcp", ":6379")
+	listener, err := net.Listen("tcp", ":6379")
 	if err != nil {
 		fmt.Println("Error starting server: ", err.Error())
 		os.Exit(1)
 	}
-	defer conn.Close()
+	defer listener.Close()
 	fmt.Println("Server is listening on port 6379...")
 	for {
-		clientConn, err := conn.Accept()
+		clientConn, err := listener.Accept()
 		if err != nil {
 			fmt.Println("Error accepting connection: ", err.Error())
 			continue
