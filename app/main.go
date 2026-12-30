@@ -15,18 +15,19 @@ var _ = os.Exit
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
 	for {
-		buf := make([]byte, 1024)
-		n, err := conn.Read(buf)
-		if err == io.EOF {
+		buf := make([]byte, 1024) // buffer to hold incoming data
+		n, err := conn.Read(buf) // read data from the connection
+		if err == io.EOF { // client closed the connection
+			fmt.Println("Client closed the connection.")
 			break
 		}
 		if err != nil {
 			fmt.Println("Error reading from connection: ", err.Error())
 			return
 		}
-		message := string(buf[:n])
+		message := string(buf[:n]) // convert bytes to string
 		fmt.Println("Received message: ", message)
-		if strings.Contains(strings.ToUpper(message), "PING") {
+		if strings.Contains(strings.ToUpper(message), "PING") { // check if the message contains "PING"
 			conn.Write([]byte("+PONG\r\n"))
 		} else {
 			conn.Write([]byte("-ERR unknown command\r\n"))
