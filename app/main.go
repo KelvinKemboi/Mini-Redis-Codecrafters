@@ -5,12 +5,20 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
+// entry type represents a value + expiration time in the key-value store
+type entry struct {
+	value string
+	expiresAt time.Time
+}
+
 var (
-	store = make(map[string]string) // in-memory key-value store
+	store = make(map[string]entry) // in-memory key-value store
 	mu sync.Mutex // lock guard mutex protection
 )
 
@@ -19,7 +27,7 @@ func handleConnection(conn net.Conn) {
 	buf := make([]byte, 1024) // buffer to hold incoming data, reused for each read
 	for {
 		n, err := conn.Read(buf) // read data from the connection
-		if err == io.EOF {       // client closed the connection
+		if err == io.EOF { // client closed the connection
 			fmt.Println("Client closed the connection.")
 			break
 		}
@@ -66,9 +74,23 @@ func handleConnection(conn net.Conn) {
 					conn.Write([]byte(response))
 					continue
 				}
+				e := entry{value: args[1]}
+				if len(args) > 2 {
+					if strings.ToUpper(args[2]) != "PX" || len(args) < 4 {
+						conn.Write([]byte("-ERR syntax error\r\n"))
+						continue
+					}
+					ms, err := strconv.Atoi(args[3])
+					if err != nil || ms <= 0 {
+						conn.Write([]byte("-ERR invalid expire time in 'set' command\r\n"))
+						continue
+					}
+					e.expiresAt = time.Now().Add(time.Duration(ms) * time.Millisecond)
+				}
+
 				// add to the store then respond with OK
 				mu.Lock()
-				store[args[0]] = args[1]
+				store[args[0]] = e
 				mu.Unlock()
 				response := "+OK\r\n"
 				conn.Write([]byte(response))
@@ -80,10 +102,15 @@ func handleConnection(conn net.Conn) {
 				}
 				// respond with val for key else nil if key does not exist
 				mu.Lock()
-				val, exists := store[args[0]]
+				e, exists := store[args[0]]
+				// an expired key counts as missing; delete it while we hold the lock
+				if exists && !e.expiresAt.IsZero() && time.Now().After(e.expiresAt) {
+					delete(store, args[0])
+					exists = false
+				}
 				mu.Unlock()
 				if exists {
-					response := fmt.Sprintf("$%d\r\n%s\r\n", len(val), val)
+					response := fmt.Sprintf("$%d\r\n%s\r\n", len(e.value), e.value)
 					conn.Write([]byte(response))
 				} else {
 					response := "$-1\r\n"

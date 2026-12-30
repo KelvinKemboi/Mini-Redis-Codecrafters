@@ -1,33 +1,77 @@
 [![progress-banner](https://backend.codecrafters.io/progress/redis/a599fb0c-ae99-4680-a796-ae99facefe8d)](https://app.codecrafters.io/users/KelvinKemboi?r=2qF)
 
-This is a starting point for Go solutions to the
-["Build Your Own Redis" Challenge](https://codecrafters.io/challenges/redis).
+# Redis in Go
 
-In this challenge, you'll build a toy Redis clone that's capable of handling
-basic commands like `PING`, `SET` and `GET`. Along the way we'll learn about
-event loops, the Redis protocol and more.
+A small Redis server written from scratch in Go, built while working through
+the CodeCrafters ["Build Your Own Redis"](https://codecrafters.io/challenges/redis)
+challenge. It speaks the Redis protocol (RESP), so standard clients like
+`redis-cli` can talk to it.
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+## Supported commands
 
-# Passing the first stage
+| Command | Reply |
+| --- | --- |
+| `PING` | `PONG` |
+| `ECHO <message>` | `<message>` as a bulk string |
+| `SET <key> <value> [PX <ms>]` | `OK`; stores the value in memory. With `PX`, the key expires after that many milliseconds |
+| `GET <key>` | the stored value, or null if the key doesn't exist or has expired |
 
-The entry point for your Redis implementation is in `app/main.go`. Study and
-uncomment the relevant code, then run the command below to execute the tests on
-our servers:
+Unknown commands and commands with missing arguments get a RESP error reply.
+
+## How it works
+
+All the code is in [`app/main.go`](app/main.go).
+
+- **Networking:** the server listens on TCP port 6379, the standard Redis
+  port. Each client connection runs in its own goroutine, so many clients can
+  be connected at once.
+- **Protocol:** clients send each command as a RESP array of bulk strings,
+  e.g. `ECHO hey` arrives as `*2\r\n$4\r\nECHO\r\n$3\r\nhey\r\n`. The server
+  splits the message on `\r\n` and keeps the command name and its arguments,
+  skipping the `$N` length lines.
+- **Storage:** keys and values are kept in one in-memory map that all clients
+  share. A `sync.Mutex` guards it, so only one goroutine reads or writes it at
+  a time. Nothing is saved to disk: all data is lost when the server stops.
+- **Expiry:** each value is stored with an optional expiry time. Expired keys
+  are removed lazily: `GET` checks the time and deletes the key if it has
+  expired. There is no background cleanup, so an expired key that is never
+  read again stays in memory.
+
+## Limitations
+
+This is a learning project, not a replacement for Redis:
+
+- Each read is treated as exactly one command, and reads are capped at
+  1024 bytes. Large commands, or several commands arriving in one read
+  (pipelining), aren't handled correctly yet.
+- Only the commands above are supported. `PX` is the only `SET` option;
+  others such as `EX`, `NX` and `XX` are not implemented.
+
+## Running it
+
+You need Go 1.27.
 
 ```sh
-codecrafters submit
+./your_program.sh
 ```
 
-That's all!
+The server starts on port 6379. If you already have Redis installed and
+running locally, stop it first (for example `brew services stop redis`), or
+the port will already be in use.
 
-# Stage 2 & beyond
+Then, in another terminal:
 
-Note: This section is for stages 2 and beyond.
+```sh
+redis-cli ping              # PONG
+redis-cli set fruit apple   # OK
+redis-cli get fruit         # "apple"
+redis-cli echo hello        # "hello"
+redis-cli set tmp x px 100  # OK; tmp is gone after 100 ms
+```
 
-1. Ensure you have `go (1.27)` installed locally
-1. Run `./your_program.sh` to run your Redis server, which is implemented in
-   `app/main.go`.
-1. Run `codecrafters submit` to submit your solution to CodeCrafters. Test
-   output will be streamed to your terminal.
+## Testing
+
+```sh
+codecrafters test     # run the tests for the current stage without submitting
+codecrafters submit   # commit, push, and move on to the next stage
+```
