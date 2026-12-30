@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"io"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
@@ -27,21 +28,25 @@ func main() {
 		fmt.Println("Error accepting connection: ", err.Error())
 		os.Exit(1)
 	}
-
-	// ping to receive pong
-	buf := make([]byte, 1024)
-	n, err := conn.Read(buf)
-	if err != nil {
-		fmt.Println("Error reading from connection: ", err.Error())
-		os.Exit(1)
-	}
-	message := string(buf[:n])
-	fmt.Println("Received message: ", message)
-	// Clients send RESP, e.g. "*1\r\n$4\r\nPING\r\n", so match loosely for now.
-	if strings.Contains(strings.ToUpper(message), "PING") {
-		conn.Write([]byte("+PONG\r\n")) // RESP simple string
-	} else {
-		conn.Write([]byte("-ERR unknown command\r\n")) // RESP error
+	for{
+		// ping to receive pong
+		buf := make([]byte, 1024)
+		n, err := conn.Read(buf)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			fmt.Println("Error reading from connection: ", err.Error())
+			os.Exit(1)
+		}
+		message := string(buf[:n])
+		fmt.Println("Received message: ", message)
+		// Clients send RESP, e.g. "*1\r\n$4\r\nPING\r\n", so match loosely for now.
+		if strings.Contains(strings.ToUpper(message), "PING") {
+			conn.Write([]byte("+PONG\r\n")) // RESP simple string
+		} else {
+			conn.Write([]byte("-ERR unknown command\r\n")) // RESP error
+		}
 	}
 	conn.Close()
 	l.Close()
