@@ -12,24 +12,9 @@ import (
 var _ = net.Listen
 var _ = os.Exit
 
-func main() {
-	// You can use print statements as follows for debugging, they'll be visible when running tests.
-	fmt.Println("Logs from your program will appear here!")
-
-	// Uncomment the code below to pass the first stage
-	// socket(listen) -> accept connection -> read message -> write response -> close connection
-	l, err := net.Listen("tcp", "0.0.0.0:6379") //create a socket and bind it to port 6379
-	if err != nil {
-		fmt.Println("Failed to bind to port 6379")
-		os.Exit(1)
-	}
-	conn, err := l.Accept() // activates when the connection is established
-	if err != nil {
-		fmt.Println("Error accepting connection: ", err.Error())
-		os.Exit(1)
-	}
-	for{
-		// ping to receive pong
+func handleConnection(conn net.Conn) {
+	defer conn.Close()
+	for {
 		buf := make([]byte, 1024)
 		n, err := conn.Read(buf)
 		if err == io.EOF {
@@ -37,17 +22,38 @@ func main() {
 		}
 		if err != nil {
 			fmt.Println("Error reading from connection: ", err.Error())
-			os.Exit(1)
+			return
 		}
 		message := string(buf[:n])
 		fmt.Println("Received message: ", message)
-		// Clients send RESP, e.g. "*1\r\n$4\r\nPING\r\n", so match loosely for now.
 		if strings.Contains(strings.ToUpper(message), "PING") {
-			conn.Write([]byte("+PONG\r\n")) // RESP simple string
+			conn.Write([]byte("+PONG\r\n"))
 		} else {
-			conn.Write([]byte("-ERR unknown command\r\n")) // RESP error
+			conn.Write([]byte("-ERR unknown command\r\n"))
 		}
 	}
-	conn.Close()
-	l.Close()
+}
+
+func main() {
+	// You can use print statements as follows for debugging, they'll be visible when running tests.
+	fmt.Println("Logs from your program will appear here!")
+
+	// Uncomment the code below to pass the first stage
+	// socket(listen) -> accept connection -> read message -> write response -> close connection
+	// handling multiple clients
+	conn, err := net.Listen("tcp", ":6379")
+	if err != nil {
+		fmt.Println("Error starting server: ", err.Error())
+		os.Exit(1)
+	}
+	defer conn.Close()
+	fmt.Println("Server is listening on port 6379...")
+	for {
+		clientConn, err := conn.Accept()
+		if err != nil {
+			fmt.Println("Error accepting connection: ", err.Error())
+			continue
+		}
+		go handleConnection(clientConn)
+	}
 }
