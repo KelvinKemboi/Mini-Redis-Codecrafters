@@ -15,8 +15,11 @@ challenge. It speaks the Redis protocol (RESP), so standard clients like
 | `ECHO <message>` | `<message>` as a bulk string |
 | `SET <key> <value> [PX <ms>]` | `OK`; stores the value in memory. With `PX`, the key expires after that many milliseconds |
 | `GET <key>` | the stored value, or null if the key doesn't exist or has expired |
+| `RPUSH <key> <element> [element ...]` | the list's new length as an integer; appends to the end of the list, creating it if needed |
 
 Unknown commands and commands with missing arguments get a RESP error reply.
+Using a command on a key of the wrong type, such as `GET` on a list, gets a
+`WRONGTYPE` error, as in Redis.
 
 ## How it works
 
@@ -31,7 +34,8 @@ All the code is in [`app/main.go`](app/main.go).
   skipping the `$N` length lines.
 - **Storage:** keys and values are kept in one in-memory map that all clients
   share. A `sync.Mutex` guards it, so only one goroutine reads or writes it at
-  a time. Nothing is saved to disk: all data is lost when the server stops.
+  a time. Lists live in a second map under the same lock; a key is in one map
+  or the other, never both, and `SET` replaces a list. Nothing is saved to disk: all data is lost when the server stops.
 - **Expiry:** each value is stored with an optional expiry time. Expired keys
   are removed lazily: `GET` checks the time and deletes the key if it has
   expired. There is no background cleanup, so an expired key that is never
@@ -67,6 +71,7 @@ redis-cli set fruit apple   # OK
 redis-cli get fruit         # "apple"
 redis-cli echo hello        # "hello"
 redis-cli set tmp x px 100  # OK; tmp is gone after 100 ms
+redis-cli rpush list a b    # (integer) 2
 ```
 
 ## Testing

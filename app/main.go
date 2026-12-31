@@ -13,21 +13,35 @@ import (
 
 // entry type represents a value + expiration time in the key-value store
 type entry struct {
-	value string
+	value     string
 	expiresAt time.Time
 }
 
 var (
-	store = make(map[string]entry) // in-memory key-value store
-	mu sync.Mutex // lock guard mutex protection
+	store = make(map[string]entry)    // in-memory key-value store
+	lists = make(map[string][]string) // list keys (RPUSH); a key is in store or lists, never both
+	mu    sync.Mutex                  // lock guard mutex protection, for both store and lists
 )
+
+const wrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+
+// liveString reports whether key holds a string that hasn't expired.
+// An expired key is deleted. The caller must hold mu.
+func liveString(key string) (entry, bool) {
+	e, exists := store[key]
+	if exists && !e.expiresAt.IsZero() && time.Now().After(e.expiresAt) {
+		delete(store, key)
+		return entry{}, false
+	}
+	return e, exists
+}
 
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
 	buf := make([]byte, 1024) // buffer to hold incoming data, reused for each read
 	for {
 		n, err := conn.Read(buf) // read data from the connection
-		if err == io.EOF { // client closed the connection
+		if err == io.EOF {       // client closed the connection
 			fmt.Println("Client closed the connection.")
 			break
 		}
@@ -90,6 +104,7 @@ func handleConnection(conn net.Conn) {
 
 				// add to the store then respond with OK
 				mu.Lock()
+				delete(lists, args[0]) // SET replaces the key whatever its type, like Redis
 				store[args[0]] = e
 				mu.Unlock()
 				response := "+OK\r\n"
@@ -102,20 +117,35 @@ func handleConnection(conn net.Conn) {
 				}
 				// respond with val for key else nil if key does not exist
 				mu.Lock()
-				e, exists := store[args[0]]
-				// an expired key counts as missing; delete it while we hold the lock
-				if exists && !e.expiresAt.IsZero() && time.Now().After(e.expiresAt) {
-					delete(store, args[0])
-					exists = false
-				}
+				_, isList := lists[args[0]]
+				e, exists := liveString(args[0]) // an expired key counts as missing
 				mu.Unlock()
-				if exists {
+				if isList {
+					conn.Write([]byte(wrongType))
+				} else if exists {
 					response := fmt.Sprintf("$%d\r\n%s\r\n", len(e.value), e.value)
 					conn.Write([]byte(response))
 				} else {
 					response := "$-1\r\n"
 					conn.Write([]byte(response))
 				}
+			case "RPUSH":
+				// RPUSH key element [element ...]: append to the end of the list,
+				// creating it if needed, and reply with the new length
+				if len(args) < 2 {
+					conn.Write([]byte("-ERR wrong number of arguments for 'rpush' command\r\n"))
+					continue
+				}
+				mu.Lock()
+				if _, isString := liveString(args[0]); isString {
+					mu.Unlock()
+					conn.Write([]byte(wrongType))
+					continue
+				}
+				lists[args[0]] = append(lists[args[0]], args[1:]...)
+				length := len(lists[args[0]])
+				mu.Unlock()
+				conn.Write([]byte(fmt.Sprintf(":%d\r\n", length))) // RESP integer
 			default:
 				response := fmt.Sprintf("-ERR unknown command '%s'\r\n", command)
 				conn.Write([]byte(response))
