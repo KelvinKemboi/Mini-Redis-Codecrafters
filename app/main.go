@@ -13,14 +13,14 @@ import (
 
 // entry type represents a value + expiration time in the key-value store
 type entry struct {
-	value     string
+	value string
 	expiresAt time.Time
 }
 
 var (
-	store = make(map[string]entry)    // in-memory key-value store
+	store = make(map[string]entry) // in-memory key-value store
 	lists = make(map[string][]string) // list keys (RPUSH); a key is in store or lists, never both
-	mu    sync.Mutex                  // lock guard mutex protection, for both store and lists
+	mu sync.Mutex // lock guard mutex protection, for both store and lists
 )
 
 const wrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
@@ -41,7 +41,7 @@ func handleConnection(conn net.Conn) {
 	buf := make([]byte, 1024) // buffer to hold incoming data, reused for each read
 	for {
 		n, err := conn.Read(buf) // read data from the connection
-		if err == io.EOF {       // client closed the connection
+		if err == io.EOF { // client closed the connection
 			fmt.Println("Client closed the connection.")
 			break
 		}
